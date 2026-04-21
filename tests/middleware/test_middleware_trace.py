@@ -127,6 +127,11 @@ def test_single_middleware_trace():
     assert step.response_status == 200
     assert step.duration_ns is not None
     assert step.duration_ns > 0
+    assert "added_state" in step.modifications
+    assert "single" in step.modifications["added_state"]
+    assert step.modifications["added_state"]["single"] == "test"
+    response_headers_dict = dict(step.response_headers or [])
+    assert b"x-single" in response_headers_dict
 
 
 def test_middleware_trace_without_modifications():

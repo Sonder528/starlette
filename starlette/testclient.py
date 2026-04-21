@@ -206,6 +206,7 @@ class _TestClientTransport(httpx.BaseTransport):
         *,
         client: tuple[str, int],
         app_state: dict[str, Any],
+        trace_middleware: bool = False,
     ) -> None:
         self.app = app
         self.raise_server_exceptions = raise_server_exceptions
@@ -213,6 +214,7 @@ class _TestClientTransport(httpx.BaseTransport):
         self.portal_factory = portal_factory
         self.app_state = app_state
         self.client = client
+        self.trace_middleware = trace_middleware
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         scheme = request.url.scheme
@@ -267,8 +269,7 @@ class _TestClientTransport(httpx.BaseTransport):
             raise _Upgrade(session)
 
         extensions: dict[str, Any] = {"http.response.debug": {}}
-        trace_enabled = self.trace_middleware if hasattr(self, "trace_middleware") else False
-        if trace_enabled:
+        if self.trace_middleware:
             extensions["http.response.middleware_trace"] = {}
 
         scope = {
@@ -412,6 +413,7 @@ class TestClient(httpx.Client):
             root_path=root_path,
             app_state=self.app_state,
             client=client,
+            trace_middleware=trace_middleware,
         )
         if headers is None:
             headers = {}

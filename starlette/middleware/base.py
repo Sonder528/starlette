@@ -227,21 +227,6 @@ class BaseHTTPMiddleware:
                     trace_step.duration_ns = time.perf_counter_ns() - start_time_ns
 
                     modifications: dict[str, Any] = {}
-                    new_headers = dict(scope.get("headers", []))
-                    old_headers = dict(trace_step.request_headers)
-                    added_headers = {k: v for k, v in new_headers.items() if k not in old_headers}
-                    removed_headers = {k: v for k, v in old_headers.items() if k not in new_headers}
-                    modified_headers = {
-                        k: (old_headers[k], new_headers[k])
-                        for k in old_headers
-                        if k in new_headers and old_headers[k] != new_headers[k]
-                    }
-                    if added_headers:
-                        modifications["added_headers"] = added_headers
-                    if removed_headers:
-                        modifications["removed_headers"] = removed_headers
-                    if modified_headers:
-                        modifications["modified_headers"] = modified_headers
 
                     new_state = dict(scope.get("state", {}))
                     old_state = trace_step.request_state
