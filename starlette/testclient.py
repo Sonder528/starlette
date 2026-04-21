@@ -266,6 +266,11 @@ class _TestClientTransport(httpx.BaseTransport):
             session = WebSocketTestSession(self.app, scope, self.portal_factory)
             raise _Upgrade(session)
 
+        extensions: dict[str, Any] = {"http.response.debug": {}}
+        trace_enabled = self.trace_middleware if hasattr(self, "trace_middleware") else False
+        if trace_enabled:
+            extensions["http.response.middleware_trace"] = {}
+
         scope = {
             "type": "http",
             "http_version": "1.1",
@@ -278,7 +283,7 @@ class _TestClientTransport(httpx.BaseTransport):
             "headers": headers,
             "client": self.client,
             "server": [host, port],
-            "extensions": {"http.response.debug": {}},
+            "extensions": extensions,
             "state": self.app_state.copy(),
         }
 
@@ -288,6 +293,7 @@ class _TestClientTransport(httpx.BaseTransport):
         raw_kwargs: dict[str, Any] = {"stream": io.BytesIO()}
         template = None
         context = None
+        middleware_trace: Any = None
 
         async def receive() -> Message:
             nonlocal request_complete
@@ -318,7 +324,7 @@ class _TestClientTransport(httpx.BaseTransport):
             return {"type": "http.request", "body": body_bytes}
 
         async def send(message: Message) -> None:
-            nonlocal raw_kwargs, response_started, template, context
+            nonlocal raw_kwargs, response_started, template, context, middleware_trace
 
             if message["type"] == "http.response.start":
                 assert not response_started, 'Received multiple "http.response.start" messages.'
@@ -336,8 +342,12 @@ class _TestClientTransport(httpx.BaseTransport):
                     raw_kwargs["stream"].seek(0)
                     response_complete.set()
             elif message["type"] == "http.response.debug":
-                template = message["info"]["template"]
-                context = message["info"]["context"]
+                info = message["info"]
+                if "template" in info:
+                    template = info["template"]
+                    context = info["context"]
+                if "middleware_trace" in info:
+                    middleware_trace = info["middleware_trace"]
 
         try:
             with self.portal_factory() as portal:
@@ -362,6 +372,8 @@ class _TestClientTransport(httpx.BaseTransport):
         if template is not None:
             response.template = template  # type: ignore[attr-defined]
             response.context = context  # type: ignore[attr-defined]
+        if middleware_trace is not None:
+            response.middleware_trace = middleware_trace  # type: ignore[attr-defined]
         return response
 
 
@@ -382,8 +394,10 @@ class TestClient(httpx.Client):
         headers: dict[str, str] | None = None,
         follow_redirects: bool = True,
         client: tuple[str, int] = ("testclient", 50000),
+        trace_middleware: bool = False,
     ) -> None:
         self.async_backend = _AsyncBackend(backend=backend, backend_options=backend_options or {})
+        self.trace_middleware = trace_middleware
         if _is_asgi3(app):
             asgi_app = app
         else:
