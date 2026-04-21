@@ -304,6 +304,136 @@ Middleware classes should not modify their state outside of the `__init__` metho
 Instead you should keep any state local to the `dispatch` method, or pass it
 around explicitly, rather than mutating the middleware instance.
 
+### Middleware Tracing
+
+When debugging or testing middleware, it can be difficult to understand how each
+middleware in the chain is modifying the request and response. Starlette provides
+a middleware tracing feature that allows you to track the execution of `BaseHTTPMiddleware`
+instances and see what modifications each one makes.
+
+#### Enabling Tracing
+
+To enable middleware tracing, use the `trace_middleware=True` parameter when creating
+a `TestClient`:
+
+```python
+from starlette.testclient import TestClient
+
+client = TestClient(app, trace_middleware=True)
+response = client.get("/")
+
+# Access the trace information
+trace = response.middleware_trace
+```
+
+#### Trace Structure
+
+The `middleware_trace` attribute on the response is a `MiddlewareTrace` object with
+the following structure:
+
+- **`steps`** - A list of `MiddlewareTraceStep` objects, one for each `BaseHTTPMiddleware`
+  in the chain. The steps are ordered from outermost middleware to innermost middleware.
+- **`final_response_status`** - The final HTTP status code of the response.
+- **`final_response_headers`** - The final response headers.
+- **`total_duration_ns`** - The total execution time in nanoseconds.
+
+Each `MiddlewareTraceStep` contains:
+
+- **`middleware_name`** - The class name of the middleware.
+- **`request_headers`** - The request headers before the middleware was executed.
+- **`request_state`** - The request state (`scope["state"]`) before the middleware was executed.
+- **`response_status`** - The response status after the middleware was executed.
+- **`response_headers`** - The response headers after the middleware was executed.
+- **`duration_ns`** - The execution time of this middleware in nanoseconds.
+- **`modifications`** - A dictionary of modifications made to the request state:
+  - `added_state` - New state keys added by this middleware.
+  - `removed_state` - State keys removed by this middleware.
+  - `modified_state` - State keys modified by this middleware (tuple of old and new values).
+
+#### Example Usage
+
+```python
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+
+class LoggingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        request.state.logged = True
+        response = await call_next(request)
+        response.headers["X-Logged"] = "yes"
+        return response
+
+
+class AuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        request.state.user_id = "user-123"
+        response = await call_next(request)
+        return response
+
+
+def homepage(request: Request) -> PlainTextResponse:
+    return PlainTextResponse("Homepage")
+
+
+app = Starlette(
+    routes=[Route("/", homepage)],
+    middleware=[
+        Middleware(LoggingMiddleware),
+        Middleware(AuthMiddleware),
+    ],
+)
+
+client = TestClient(app, trace_middleware=True)
+response = client.get("/")
+
+# Print the trace summary
+trace = response.middleware_trace
+print(f"Total middleware layers: {len(trace.steps)}")
+print(f"Execution order (outer to inner):")
+for step in trace.steps:
+    print(f"  - {step.middleware_name}")
+    print(f"    Duration: {step.duration_ns / 1_000_000:.3f}ms")
+    print(f"    Status: {step.response_status}")
+    if step.modifications:
+        print(f"    Modifications: {step.modifications}")
+    print()
+```
+
+This will output something like:
+
+```
+Total middleware layers: 2
+Execution order (outer to inner):
+  - AuthMiddleware
+    Duration: 0.123ms
+    Status: 200
+    Modifications: {'added_state': {'user_id': 'user-123'}}
+
+  - LoggingMiddleware
+    Duration: 0.045ms
+    Status: 200
+    Modifications: {'added_state': {'logged': True}}
+```
+
+#### Important Notes
+
+- Middleware tracing only works with `BaseHTTPMiddleware` subclasses. Pure ASGI middleware
+  (middleware that implements `__call__` directly) is not tracked.
+- Tracing is disabled by default for performance reasons. Only enable it during debugging
+  or testing.
+- The `response_headers` in each trace step shows the headers *after* the middleware
+  was executed. To see how headers evolve through the middleware chain, compare the
+  `response_headers` of consecutive steps.
+- The `modifications` dictionary only tracks changes to `request.state` (i.e.,
+  `scope["state"]`). Changes to response headers are not automatically categorized as
+  modifications, but can be seen by comparing `response_headers` across steps.
+
 ### Limitations
 
 Currently, the `BaseHTTPMiddleware` has some known limitations:
