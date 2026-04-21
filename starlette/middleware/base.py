@@ -248,8 +248,11 @@ class BaseHTTPMiddleware:
 
                     if response.info is None:
                         response.info = {"middleware_trace": MiddlewareTrace()}
-                    elif "middleware_trace" not in response.info:
-                        response.info["middleware_trace"] = MiddlewareTrace()
+                    else:
+                        if not isinstance(response.info, dict):
+                            response.info = dict(response.info)
+                        if "middleware_trace" not in response.info:
+                            response.info["middleware_trace"] = MiddlewareTrace()
 
                     trace: MiddlewareTrace = response.info["middleware_trace"]
                     trace.steps.append(trace_step)
