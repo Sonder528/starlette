@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any, ParamSpec, Protocol
 
+from starlette.middleware.base import MiddlewareTrace, MiddlewareTraceStep
+
 P = ParamSpec("P")
 
 
@@ -35,3 +37,6 @@ class Middleware:
         name = getattr(self.cls, "__name__", "")
         args_repr = ", ".join([name] + args_strings + option_strings)
         return f"{class_name}({args_repr})"
+
+
+__all__ = ["Middleware", "_MiddlewareFactory", "MiddlewareTrace", "MiddlewareTraceStep"]
